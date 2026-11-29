@@ -18,7 +18,10 @@ const hintEl = document.getElementById('hint');
 const world = new World();
 const sounds = new SoundBank();
 const renderer = new Renderer(canvas);
-const input = new Input(canvas, world, (tool) => syncToolbar(tool));
+const input = new Input(canvas, world, (tool) => syncToolbar(tool), () => {
+  syncToolbar(input.tool);
+  syncChallengeLabels();
+});
 
 let lastTime = performance.now();
 let accumulator = 0;
@@ -76,6 +79,7 @@ document.getElementById('nextBtn').addEventListener('click', () => {
 // with the game's own code and freezes it, so the capture is reproducible.
 const params = new URLSearchParams(window.location.search);
 const shot = params.get('shot');
+const frozen = !!shot;
 if (shot) {
   stageShot(world, input, shot);
   document.body.dataset.shot = shot;
@@ -93,30 +97,33 @@ function announce(text) {
 function frame(now) {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
-  accumulator += dt;
-  const wasWon = world.won;
-  const breaksBefore = world.brokenCount;
-  while (accumulator >= WORLD.step) {
-    world.step(WORLD.step);
-    accumulator -= WORLD.step;
-  }
-  if (toastTimer > 0) {
-    toastTimer -= dt * 1000;
-    if (toastTimer <= 0) toastEl.style.display = 'none';
-  }
-  // Sound the events the physics produced this frame.
-  if (world.brokenCount > breaksBefore) {
-    sounds.crack();
-    announce(`A beam snapped. ${world.brokenCount} broken.`);
-  }
-  if (world.won && !wasWon) {
-    sounds.win();
-    announcedWin = true;
-    showToast('Challenge clear! Press N for the next one.', 4000);
-    announce(`${world.challenge.name} cleared in ${world.winTime.toFixed(1)} seconds.`);
-  }
-  if (world.mode === 'test' && world.brokenCount > announcedBreaks) {
-    announcedBreaks = world.brokenCount;
+  // A staged screenshot stays exactly as staged: no live stepping after it.
+  if (!frozen) {
+    accumulator += dt;
+    const wasWon = world.won;
+    const breaksBefore = world.brokenCount;
+    while (accumulator >= WORLD.step) {
+      world.step(WORLD.step);
+      accumulator -= WORLD.step;
+    }
+    if (toastTimer > 0) {
+      toastTimer -= dt * 1000;
+      if (toastTimer <= 0) toastEl.style.display = 'none';
+    }
+    // Sound the events the physics produced this frame.
+    if (world.brokenCount > breaksBefore) {
+      sounds.crack();
+      announce(`A beam snapped. ${world.brokenCount} broken.`);
+    }
+    if (world.won && !wasWon) {
+      sounds.win();
+      announcedWin = true;
+      showToast('Challenge clear! Press N for the next one.', 4000);
+      announce(`${world.challenge.name} cleared in ${world.winTime.toFixed(1)} seconds.`);
+    }
+    if (world.mode === 'test' && world.brokenCount > announcedBreaks) {
+      announcedBreaks = world.brokenCount;
+    }
   }
   renderer.draw(world, input, now / 1000);
   requestAnimationFrame(frame);

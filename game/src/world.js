@@ -48,6 +48,8 @@ export class World {
       if (cl.x0 > 0) terrain.push({ x0: cl.x0, y0: cl.y, x1: cl.x0, y1: WORLD.height });
       if (cl.x1 < WORLD.width) terrain.push({ x0: cl.x1, y0: cl.y, x1: cl.x1, y1: WORLD.height });
     }
+    // The pit floor: fallen parts land here instead of falling forever.
+    terrain.push({ x0: 0, y0: 792, x1: WORLD.width, y1: 792 });
     this.engine.setTerrain(terrain);
 
     for (const a of c.anchors) {
@@ -117,6 +119,10 @@ export class World {
 
   placeWheel(x, y) {
     if (this.spent + COSTS.wheel > BUDGET) return null;
+    // Same overlap rule as weights: a wheel on top of a wheel explodes.
+    for (const part of this.parts) {
+      if (part.kind === 'wheel' && Math.hypot(part.particle.x - x, part.particle.y - y) < 26) return null;
+    }
     const w = buildWheel(this.engine, x, y);
     // Pin the wheel to the nearest node with a short strut, so it hangs
     // from the structure instead of rolling away free.
@@ -131,7 +137,13 @@ export class World {
 
   placeWeight(x, y, starter = false) {
     if (!starter && this.spent + COSTS.weight > BUDGET) return null;
+    // Two weights on the same spot interpenetrate and explode apart: refuse
+    // a placement that lands on an existing weight.
+    for (const part of this.parts) {
+      if (part.kind === 'weight' && Math.hypot(part.particle.x - x, part.particle.y - y) < 30) return null;
+    }
     const w = buildWeight(this.engine, x, y);
+    w.starter = starter;
     this.parts.push(w);
     if (!starter) this.spent += COSTS.weight;
     return w;
@@ -139,8 +151,11 @@ export class World {
 
   placeCart(x, y, starter = false) {
     if (!starter && this.spent + COSTS.cart > BUDGET) return null;
-    // One cart at a time: a new cart replaces the old one.
-    this.parts = this.parts.filter((p) => p.kind !== 'cart');
+    // One cart at a time: the old one is removed from the engine entirely,
+    // particles and links included, so its ghost can never collide with
+    // the new one and fling it across the scene.
+    const old = this.parts.find((p) => p.kind === 'cart');
+    if (old) this.removePart(old);
     const cart = buildCart(this.engine, x, y);
     this.parts.push(cart);
     if (!starter) this.spent += COSTS.cart;
@@ -206,11 +221,14 @@ export class World {
 
   // Freeze the build in place and let the physics run: weights drop, the
   // cart drives, beams take load. Called when the player presses TEST.
+  // The build is snapshotted first, so STOP restores it exactly — a test
+  // never edits the build, and a broken bridge can be improved, not lost.
   startTest() {
     if (this.mode === 'test') return;
     this.mode = 'test';
     this.testTime = 0;
     this.won = false;
+    this.buildSnapshot = this.serializeBuild();
     // Any weight placed during build hangs in the air until now; give it
     // a nudge of downward velocity so the drop reads as a drop.
     for (const part of this.parts) {
@@ -223,11 +241,39 @@ export class World {
   stopTest() {
     if (this.mode === 'build') return;
     this.mode = 'build';
-    // Rebuild the scene from the challenge: a test never edits the build.
+    const snapshot = this.buildSnapshot;
     const keep = this.challengeIndex;
     this.loadChallenge(keep);
-    // Restore the player's build by replaying it is a TODO for v2; for now
-    // reset returns the starter scaffold, which the hint says plainly.
+    if (snapshot) this.restoreBuild(snapshot);
+  }
+
+  // The player's build as plain data: beams and ropes by their endpoints,
+  // wheels and weights by position, the cart by its body. Starter scaffold
+  // beams ride along and are de-duplicated on restore.
+  serializeBuild() {
+    const out = { beams: [], ropes: [], wheels: [], weights: [], cart: null };
+    for (const part of this.parts) {
+      if (part.kind === 'beam') {
+        out.beams.push({ x0: part.a.x, y0: part.a.y, x1: part.b.x, y1: part.b.y, starter: !!part.starter });
+      } else if (part.kind === 'rope') {
+        out.ropes.push({ x0: part.a.x, y0: part.a.y, x1: part.b.x, y1: part.b.y });
+      } else if (part.kind === 'wheel') {
+        out.wheels.push({ x: part.particle.x, y: part.particle.y });
+      } else if (part.kind === 'weight' && !part.starter) {
+        out.weights.push({ x: part.particle.x, y: part.particle.y });
+      } else if (part.kind === 'cart') {
+        out.cart = { x: part.body.x, y: part.body.y + 26 };
+      }
+    }
+    return out;
+  }
+
+  restoreBuild(snapshot) {
+    for (const b of snapshot.beams) this.addBeamAt(b.x0, b.y0, b.x1, b.y1, b.starter);
+    for (const r of snapshot.ropes) this.addRopeAt(r.x0, r.y0, r.x1, r.y1);
+    for (const w of snapshot.wheels) this.placeWheel(w.x, w.y);
+    for (const w of snapshot.weights) this.placeWeight(w.x, w.y);
+    if (snapshot.cart) this.placeCart(snapshot.cart.x, snapshot.cart.y);
   }
 
   step(dt) {
@@ -235,8 +281,9 @@ export class World {
     this.testTime += dt;
     const cart = this.parts.find((p) => p.kind === 'cart');
     this.engine.step(dt);
-    // Drive after integration so the push lands on fresh positions.
-    if (cart && this.testTime < 6) this.driveCartStep(cart);
+    // Drive after integration so the push lands on fresh positions. Once
+    // the challenge is won the cart coasts to a stop at the flag.
+    if (cart && this.testTime < 6 && !this.won) this.driveCartStep(cart);
     const snapped = this.engine.breakOverstressed();
     this.brokenCount += snapped.length;
     for (const l of snapped) this.spawnDust((l.a.x + l.b.x) / 2, (l.a.y + l.b.y) / 2, 10, '#b07a3f');
@@ -248,9 +295,11 @@ export class World {
   }
 
   driveCartStep(cart) {
+    // Gentle drive: a cart that rockets across reads as a bug, not a
+    // vehicle. It tops out near a brisk cycling pace and can stop at a flag.
     const w = cart.rear;
     const vx = w.x - w.px;
-    if (vx < 6.5) w.px -= 0.55;
+    if (vx < 3.4) w.px -= 0.35;
   }
 
   spawnDust(x, y, n, color) {

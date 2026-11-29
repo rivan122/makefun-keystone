@@ -59,6 +59,7 @@ export class Engine {
       p.y += vy + g * p.mass;
     }
     this.collideTerrain();
+    this.collideLinks();
     for (let i = 0; i < WORLD.iterations; i++) this.relax();
     this.measureStrain();
   }
@@ -111,6 +112,37 @@ export class Engine {
       }
     }
     return snapped;
+  }
+
+  // Wheels, weights and cart bodies also rest on beams: a wheel rolls up
+  // a ramp the player built, an anvil lands on a tower roof. The push-out
+  // is shared with the beam's own endpoints, so a cart crossing a bridge
+  // visibly loads it — the deck sags under weight instead of staying flat.
+  collideLinks() {
+    for (const p of this.particles) {
+      if (p.pinned) continue;
+      if (p.kind !== 'wheel' && p.kind !== 'weight' && p.kind !== 'cart') continue;
+      for (const l of this.links) {
+        if (l.broken || l.kind === 'rope') continue;
+        if (l.a === p || l.b === p) continue;   // never collide with your own struts
+        const hit = this.segmentHit(p, { x0: l.a.x, y0: l.a.y, x1: l.b.x, y1: l.b.y });
+        if (!hit) continue;
+        const ox = hit.x - p.x, oy = hit.y - p.y;
+        p.x = hit.x; p.y = hit.y;
+        // The beam takes a quarter of the push: enough to sag, never
+        // enough to destabilise the solver.
+        const share = 0.25;
+        if (!l.a.pinned) { l.a.x -= ox * share * 0.5; l.a.y -= oy * share * 0.5; }
+        if (!l.b.pinned) { l.b.x -= ox * share * 0.5; l.b.y -= oy * share * 0.5; }
+        const slide = p.wheel ? 0.995 : 0.86;
+        const vx = (p.x - p.px) * slide;
+        const vy = (p.y - p.py) * slide;
+        p.px = p.x - vx; p.py = p.y - vy;
+        if (hit.impact > 260) {
+          this.events.push({ type: 'thud', x: p.x, y: p.y, strength: Math.min(1, hit.impact / 700) });
+        }
+      }
+    }
   }
 
   // Keep particles out of the terrain: project each one out along the

@@ -2,7 +2,15 @@
 // canvas — dusk sky, cliffs, timber beams with grain, stress that glows
 // red before a beam snaps, and the dust of a collapse.
 
-import { WORLD, PALETTE } from './config.js';
+import { WORLD, PALETTE, VIEW } from './config.js';
+
+// Where the 1280x800 world sits inside a window of w by h CSS pixels:
+// scaled to fit between the topbar and the toolbar, centred horizontally.
+export function computeView(w, h) {
+  const availH = Math.max(200, h - VIEW.top - VIEW.bottom);
+  const scale = Math.min(w / WORLD.width, availH / WORLD.height);
+  return { scale, ox: (w - WORLD.width * scale) / 2, oy: VIEW.top };
+}
 
 export class Renderer {
   constructor(canvas) {
@@ -18,15 +26,23 @@ export class Renderer {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     this.canvas.width = Math.round(w * dpr);
     this.canvas.height = Math.round(h * dpr);
-    this.scale = Math.min(this.canvas.width / WORLD.width, this.canvas.height / WORLD.height);
-    this.ox = (this.canvas.width - WORLD.width * this.scale) / 2;
-    this.oy = (this.canvas.height - WORLD.height * this.scale) / 2;
+    const v = computeView(w, h);
+    this.scale = v.scale * dpr;
+    this.ox = v.ox * dpr;
+    this.oy = v.oy * dpr;
   }
 
   draw(world, input, time) {
     const ctx = this.ctx;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#14161d';
+    // The world is letterboxed between the topbar and the toolbar; fill
+    // the whole canvas with the dusk sky first so the side strips read as
+    // sunset haze, not black bars.
+    const bg = ctx.createLinearGradient(0, 0, 0, this.canvas.height);
+    bg.addColorStop(0, PALETTE.skyTop);
+    bg.addColorStop(0.55, PALETTE.skyMid);
+    bg.addColorStop(1, PALETTE.skyLow);
+    ctx.fillStyle = bg;
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.setTransform(this.scale, 0, 0, this.scale, this.ox, this.oy);
     this.drawSky(ctx, time);

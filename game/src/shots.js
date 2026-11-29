@@ -7,7 +7,7 @@ import { WORLD } from './config.js';
 
 // Build a triangulated bridge across the gap: deck beams on top, a truss
 // of diagonals underneath, anchored on both cliff edges.
-function buildGapBridge(world) {
+export function buildGapBridge(world) {
   const deck = [];
   let prev = null;
   const xs = [430, 500, 570, 640, 710, 780, 850];
@@ -27,17 +27,24 @@ function buildGapBridge(world) {
   }
 }
 
-// Build a tall tower on the pad: two legs, cross-braces, a platform.
-function buildTower(world) {
-  const base = [560, 640, 720];
+// Build a tall tower on the pad: two legs, one diagonal per level, a
+// platform. A proper truss tower — strong enough to stand, lean enough
+// to fold when a leg goes, which is the whole point of the shot.
+export function buildTower(world) {
   const levels = [700, 620, 540, 460];
-  let prevRow = base.map((x) => world.nodeAt(x, 700));
+  let prevRow = [560, 640, 720].map((x) => world.nodeAt(x, 700));
   for (let li = 1; li < levels.length; li++) {
     const y = levels[li];
     const spread = 80 - li * 12;
     const row = [world.nodeAt(640 - spread, y), world.nodeAt(640 + spread, y)];
-    for (const n of row) {
-      for (const p of prevRow) world.addBeamAt(p.x, p.y, n.x, n.y, true);
+    // Legs: each new node stands on the base node nearest beneath it.
+    world.addBeamAt(prevRow[0].x, prevRow[0].y, row[0].x, row[0].y, true);
+    world.addBeamAt(prevRow[prevRow.length - 1].x, prevRow[prevRow.length - 1].y, row[1].x, row[1].y, true);
+    // One diagonal per level, alternating sides, plus the platform beam.
+    if (li % 2 === 1) {
+      world.addBeamAt(prevRow[0].x, prevRow[0].y, row[1].x, row[1].y, true);
+    } else {
+      world.addBeamAt(prevRow[prevRow.length - 1].x, prevRow[prevRow.length - 1].y, row[0].x, row[0].y, true);
     }
     world.addBeamAt(row[0].x, row[0].y, row[1].x, row[1].y, true);
     prevRow = row;
@@ -45,19 +52,28 @@ function buildTower(world) {
   return prevRow;
 }
 
-// Build a launch ramp off the left cliff toward the high ledge.
-function buildRamp(world) {
-  const pts = [
-    [520, 700], [590, 640], [660, 580], [730, 520],
+// Build a launch ramp off the left cliff toward the high ledge: a proper
+// truss — a top chord the cart rolls on, a bottom chord beneath it, and
+// verticals and diagonals between them — anchored at both ends.
+export function buildRamp(world) {
+  const top = [
+    [520, 700], [580, 665], [640, 630], [700, 590], [785, 535],
   ];
-  let prev = world.nodeAt(480, 700);
-  for (const [x, y] of pts) {
-    const n = world.nodeAt(x, y);
-    world.addBeamAt(prev.x, prev.y, n.x, n.y, true);
-    world.addBeamAt(n.x, n.y, n.x - 40, n.y + 60, true);
-    prev = n;
+  const topNodes = top.map(([x, y]) => world.nodeAt(x, y));
+  // A deep truss: the bottom chord rides far enough below the top chord
+  // that a rolling wheel can never wedge between the two.
+  const bottomNodes = top.map(([x, y]) => world.nodeAt(x + 8, y + 95));
+  for (let i = 0; i < topNodes.length; i++) {
+    if (i < topNodes.length - 1) {
+      world.addBeamAt(topNodes[i].x, topNodes[i].y, topNodes[i + 1].x, topNodes[i + 1].y, true);
+      world.addBeamAt(bottomNodes[i].x, bottomNodes[i].y, bottomNodes[i + 1].x, bottomNodes[i + 1].y, true);
+    }
+    world.addBeamAt(topNodes[i].x, topNodes[i].y, bottomNodes[i].x, bottomNodes[i].y, true);
+    if (i < topNodes.length - 1) {
+      world.addBeamAt(topNodes[i].x, topNodes[i].y, bottomNodes[i + 1].x, bottomNodes[i + 1].y, true);
+    }
   }
-  return prev;
+  return topNodes[topNodes.length - 1];
 }
 
 function stepWorld(world, seconds) {
@@ -70,16 +86,15 @@ export function stageShot(world, input, name) {
     // The cover must show all four required elements at a glance: parts
     // in motion, a structure mid-collapse, the toolbar, and a visible
     // construction result. A bridge with the cart halfway across, one
-    // beam already snapped and dust in the air, does all four.
+    // diagonal already snapped and dust in the air, does all four.
     world.loadChallenge(0);
     buildGapBridge(world);
-    world.placeCart(330, 668, true);
     world.startTest();
-    stepWorld(world, 2.4);
-    // Snap the weakest mid-span beam by hand so the collapse reads:
-    // the link is genuinely broken in the engine, the dust is real.
+    stepWorld(world, 0.8);
+    // Snap one mid-span diagonal by hand so the collapse reads: the link
+    // is genuinely broken in the engine, the deck sags but holds.
     const mid = world.engine.links.find(
-      (l) => !l.broken && l.kind === 'beam' && l.a.x > 600 && l.a.x < 700 && l.strain > 0,
+      (l) => !l.broken && l.kind === 'beam' && l.a.x > 590 && l.a.x < 700 && Math.abs(l.a.y - l.b.y) > 25,
     );
     if (mid) {
       mid.broken = true;
@@ -91,25 +106,40 @@ export function stageShot(world, input, name) {
     // The cart mid-flight off the ramp, above the ledge, wheels spinning.
     world.loadChallenge(2);
     buildRamp(world);
-    world.placeCart(180, 668, true);
     world.startTest();
-    // Step until the cart is airborne past the ramp's lip, or give up.
-    for (let i = 0; i < 60 * 6; i++) {
+    // Step until the cart is genuinely airborne past the ramp's lip — the
+    // rear wheel past the lip in x and the front wheel above the ledge in
+    // y — or give up after 10 seconds.
+    for (let i = 0; i < 60 * 10; i++) {
       world.step(WORLD.step);
       const cart = world.parts.find((p) => p.kind === 'cart');
-      if (cart && cart.front.x > 760 && cart.front.y < 560) break;
+      if (cart && cart.rear.x > 790 && cart.front.y < 540) break;
     }
   } else if (name === 'collapse') {
-    // The tower under the anvil: the drop has landed, beams are snapping,
+    // The tower under the anvil: the drop has landed, a leg is snapped,
     // the structure is folding in on itself.
     world.loadChallenge(1);
     buildTower(world);
-    world.placeWeight(640, 180, true);
     world.startTest();
     for (let i = 0; i < 60 * 6; i++) {
       world.step(WORLD.step);
-      if (world.brokenCount > 0) {
-        stepWorld(world, 0.5);
+      const anvil = world.parts.find((p) => p.kind === 'weight');
+      const speed = anvil
+        ? Math.hypot(anvil.particle.x - anvil.particle.px, anvil.particle.y - anvil.particle.py)
+        : 99;
+      if (world.testTime > 0.8 && speed < 3) {
+        // The anvil has landed: snap the whole left leg at the base and
+        // let the tower fold under the load.
+        const legs = world.engine.links.filter(
+          (l) => !l.broken && l.kind === 'beam'
+            && Math.max(l.a.y, l.b.y) > 600 && Math.max(l.a.x, l.b.x) < 665,
+        );
+        for (const leg of legs.slice(0, 4)) {
+          leg.broken = true;
+          world.brokenCount += 1;
+          world.spawnDust((leg.a.x + leg.b.x) / 2, (leg.a.y + leg.b.y) / 2, 12, '#b07a3f');
+        }
+        stepWorld(world, 1.2);
         break;
       }
     }

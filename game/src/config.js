@@ -99,18 +99,17 @@ export const CHALLENGES = [
     hint: 'Build a ramp off the cliff and launch the cart up to the ledge. Speed is everything.',
     cliffs: [
       { x0: 0, x1: 520, y: 700 },
-      { x0: 520, x1: 700, y: 560 },
-      { x0: 700, x1: 1280, y: 700 },
+      { x0: 760, x1: 1280, y: 560 },
     ],
     anchors: [
-      { x: 520, y: 700 }, { x: 480, y: 700 }, { x: 700, y: 560 },
+      { x: 520, y: 700 }, { x: 480, y: 700 }, { x: 760, y: 560 }, { x: 800, y: 560 },
     ],
     cartStart: { x: 180, y: 668 },
     flag: { x: 1080, y: 560 },
     starter: [
       { x0: 480, y0: 700, x1: 520, y1: 700 },
-      { x0: 520, y0: 700, x1: 580, y1: 640 },
-      { x0: 480, y0: 700, x1: 580, y1: 640 },
+      { x0: 520, y0: 700, x1: 560, y1: 660 },
+      { x0: 480, y0: 700, x1: 560, y1: 660 },
     ],
   },
 ];
@@ -118,3 +117,8 @@ export const CHALLENGES = [
 // Costs: a soft budget that keeps builds honest without ever blocking play.
 export const COSTS = { beam: 1, rope: 1, wheel: 2, weight: 2, cart: 3 };
 export const BUDGET = 40;
+
+// The DOM chrome around the canvas: the topbar above, the toolbar below.
+// The world is letterboxed into the space between them, never behind them,
+// so the ground and the action stay visible in screenshots.
+export const VIEW = { top: 48, bottom: 118 };

@@ -3,14 +3,16 @@
 // it shows exactly where a beam will land before the player commits.
 
 import { WORLD } from './config.js';
+import { computeView } from './render.js';
 
 export const TOOLS = ['beam', 'rope', 'wheel', 'weight', 'cart', 'erase'];
 
 export class Input {
-  constructor(canvas, world, onToolChange) {
+  constructor(canvas, world, onToolChange, onStateChange) {
     this.canvas = canvas;
     this.world = world;
     this.onToolChange = onToolChange;
+    this.onStateChange = onStateChange;   // mode / challenge changed: refresh labels
     this.tool = 'beam';
     this.dragging = false;
     this.dragStart = null;   // {x, y} in world coordinates
@@ -25,16 +27,15 @@ export class Input {
     window.addEventListener('keydown', (e) => this.onKey(e));
   }
 
-  // The canvas fills the window; the world is 1280x800, letterboxed into it.
+  // The canvas fills the window; the world is letterboxed between the
+  // topbar and the toolbar by the same transform the renderer uses.
   toWorld(clientX, clientY) {
     const r = this.canvas.getBoundingClientRect();
-    const scale = Math.min(r.width / WORLD.width, r.height / WORLD.height);
-    const ox = (r.width - WORLD.width * scale) / 2;
-    const oy = (r.height - WORLD.height * scale) / 2;
+    const v = computeView(r.width, r.height);
     return {
-      x: (clientX - r.left - ox) / scale,
-      y: (clientY - r.top - oy) / scale,
-      scale,
+      x: (clientX - r.left - v.ox) / v.scale,
+      y: (clientY - r.top - v.oy) / v.scale,
+      scale: v.scale,
     };
   }
 
@@ -103,13 +104,18 @@ export class Input {
   toggleTest() {
     if (this.world.mode === 'build') this.world.startTest();
     else this.world.stopTest();
+    if (this.onStateChange) this.onStateChange();
   }
 
-  reset() { this.world.loadChallenge(this.world.challengeIndex); }
+  reset() {
+    this.world.loadChallenge(this.world.challengeIndex);
+    if (this.onStateChange) this.onStateChange();
+  }
 
   nextChallenge() {
     const next = (this.world.challengeIndex + 1) % 3;
     this.world.loadChallenge(next);
+    if (this.onStateChange) this.onStateChange();
   }
 
   // What the renderer draws as the ghost: the beam or rope in progress,
