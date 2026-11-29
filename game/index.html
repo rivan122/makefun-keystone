@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keystone — build it, break it, cross it</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #20242e; font-family: "Trebuchet MS", Verdana, sans-serif; }
+  #stage { position: fixed; inset: 0; }
+  #game { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+  #topbar {
+    position: absolute; top: 0; left: 0; right: 0; height: 44px;
+    display: flex; align-items: center; gap: 10px; padding: 0 12px;
+    background: linear-gradient(#2c3140, #232733); color: #f2e9d8;
+    border-bottom: 2px solid #14161d; box-sizing: border-box; z-index: 5;
+  }
+  #topbar h1 { font-size: 19px; margin: 0; letter-spacing: 1px; color: #ffd166; }
+  #topbar h1 span { color: #f2e9d8; font-size: 12px; letter-spacing: 0; font-weight: normal; }
+  #challenge { font-size: 13px; color: #bcd6ff; }
+  #goal { margin-left: auto; font-size: 13px; color: #ffe9a8; text-align: right; }
+  #toolbar {
+    position: absolute; left: 50%; transform: translateX(-50%); bottom: 12px;
+    display: flex; gap: 6px; padding: 8px; z-index: 5;
+    background: rgba(28, 31, 42, 0.94); border: 2px solid #14161d; border-radius: 10px;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+  }
+  .tool {
+    min-width: 64px; padding: 7px 8px 6px; text-align: center; cursor: pointer;
+    background: #343a4d; color: #e8e2d2; border: 2px solid #4a5168; border-radius: 8px;
+    font-family: inherit; font-size: 12px; line-height: 1.25;
+  }
+  .tool b { display: block; font-size: 15px; }
+  .tool small { color: #aab4cc; font-size: 10px; }
+  .tool:hover { border-color: #ffd166; }
+  .tool.on { background: #ffd166; color: #26200a; border-color: #ffd166; }
+  .tool.on small { color: #6b5a1e; }
+  .tool.wide { min-width: 78px; }
+  .sep { width: 2px; background: #4a5168; margin: 2px 2px; }
+  #hint {
+    position: absolute; left: 12px; bottom: 12px; z-index: 4; max-width: 250px;
+    background: rgba(20, 22, 29, 0.85); color: #cfd6e4; font-size: 12px; line-height: 1.5;
+    padding: 8px 10px; border-radius: 8px; border: 1px solid #3a4054;
+  }
+  #hint b { color: #ffd166; }
+  #toast {
+    position: absolute; top: 56px; left: 50%; transform: translateX(-50%); z-index: 6;
+    background: #ffd166; color: #26200a; font-weight: bold; font-size: 15px;
+    padding: 8px 16px; border-radius: 8px; border: 2px solid #14161d; display: none;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="game" aria-label="Keystone physics sandbox: build bridges and towers from beams, then test them with carts and weights"></canvas>
+  <div id="topbar">
+    <h1>KEYSTONE <span>build it &middot; break it &middot; cross it</span></h1>
+    <div id="challenge">Challenge 1 of 3 &mdash; Span the Gap</div>
+    <div id="goal">Goal: get the cart to the green flag</div>
+  </div>
+  <div id="toast"></div>
+  <div id="hint"><b>Build:</b> drag between two points to lay a beam. <b>Test:</b> press Space or the green TEST button. <b>Keys:</b> 1 beam &middot; 2 rope &middot; 3 wheel &middot; 4 weight &middot; 5 cart &middot; E erase &middot; R reset &middot; N next challenge</div>
+  <div id="toolbar">
+    <button class="tool on" data-tool="beam"><b>&#x2501; Beam</b><small>drag to lay &middot; 1</small></button>
+    <button class="tool" data-tool="rope"><b>&#x3030; Rope</b><small>drag to hang &middot; 2</small></button>
+    <button class="tool" data-tool="wheel"><b>&#x25CE; Wheel</b><small>click to pin &middot; 3</small></button>
+    <button class="tool" data-tool="weight"><b>&#x25A0; Weight</b><small>click to drop &middot; 4</small></button>
+    <button class="tool" data-tool="cart"><b>&#x25B6; Cart</b><small>click to place &middot; 5</small></button>
+    <button class="tool" data-tool="erase"><b>&#x2715; Erase</b><small>click a part &middot; E</small></button>
+    <div class="sep"></div>
+    <button class="tool wide" id="testBtn"><b>&#x25B6; TEST</b><small>run it &middot; Space</small></button>
+    <button class="tool wide" id="resetBtn"><b>&#x21BB; Reset</b><small>clear build &middot; R</small></button>
+    <button class="tool wide" id="nextBtn"><b>Next &#x25B8;</b><small>challenge &middot; N</small></button>
+  </div>
+  <p id="status" role="status" aria-live="polite"></p>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
